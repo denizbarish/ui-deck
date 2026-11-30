@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "ui-deck",
+  "description": "Reference-first design directions from seven curated galleries of live websites.",
+  "owner": { "name": "denizbarish", "url": "https://github.com/denizbarish" },
+  "plugins": [
+    {
+      "name": "ui-deck",
+      "description": "Scan Land-book, Lapa Ninja, Landingfolio, SaaS Landing Page, One Page Love, Recent (Godly) and Awwwards, measure the live references, and pick one of three design directions from a side-by-side deck.",
+      "source": "./",
+      "category": "design"
+    }
+  ]
+}
