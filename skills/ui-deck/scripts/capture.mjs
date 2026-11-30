@@ -25,8 +25,14 @@ function privateIp(ip) {
       (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
   }
   const v = ip.toLowerCase();
-  if (v.startsWith("::ffff:")) return privateIp(v.slice(7));
-  return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80");
+  // IPv4-mapped and IPv4-compatible forms, dotted (::ffff:10.0.0.1) or hex (::ffff:a00:1), are checked as IPv4.
+  const m = v.match(/^::(ffff:)?(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/);
+  if (m) {
+    if (m[2]) return privateIp(m[2]);
+    const hi = parseInt(m[3], 16), lo = parseInt(m[4], 16);
+    return privateIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  return v === "::1" || v === "::" || /^(fc|fd|fe[89ab]|fec|fed|fee|fef|ff)/.test(v) || v.startsWith("64:ff9b:") || v.startsWith("2002:");
 }
 async function publicHost(host) {
   if (args["allow-private"]) return true;
@@ -154,16 +160,21 @@ try {
     const { isMobile, hasTouch, deviceScaleFactor, ...viewport } = vp;
     const ctx = await readOnlyContext(browser, { viewport, isMobile, hasTouch, deviceScaleFactor: deviceScaleFactor || 1 });
     const page = await ctx.newPage();
-    // Every navigation, redirects included, must stay on public addresses.
+    // Every request the page makes must go to a public address (checked once per host). Redirect hops are not
+    // routed by Playwright, so the final address of the page and of every frame is checked again after loading.
     const hostOk = new Map();
-    await page.route("**/*", async (route) => {
-      const req = route.request();
-      if (!req.isNavigationRequest()) return route.fallback();
-      const h = new URL(req.url()).hostname;
+    const allowed = async (u) => {
+      let h;
+      try { h = new URL(u).hostname; } catch { return true; }
+      if (!/^https?:/.test(u)) return true;
       if (!hostOk.has(h)) hostOk.set(h, await publicHost(h));
-      return hostOk.get(h) ? route.fallback() : route.abort();
-    });
+      return hostOk.get(h);
+    };
+    await page.route("**/*", async (route) => ((await allowed(route.request().url())) ? route.fallback() : route.abort()));
     const r = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+    for (const fr of page.frames()) {
+      if (!(await allowed(fr.url()))) throw new Error(`redirected to a non-public address: ${clean(fr.url(), 120)}`);
+    }
     await sleep(2500);
     for (let i = 0; i < 10 && CHECK.test(await page.title()); i++) await sleep(1000);
     // A bot check can answer 403 first and clear by itself, so the title decides, not the first status.
