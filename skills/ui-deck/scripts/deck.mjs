@@ -25,7 +25,7 @@ if (!file) {
   console.error(fs.readFileSync(new URL(import.meta.url)).toString().split("\n").slice(1, 18).join("\n").replace(/^\/\/ ?/gm, ""));
   process.exit(2);
 }
-const base = path.dirname(path.resolve(file));
+const base = fs.realpathSync(path.dirname(path.resolve(file)));
 let deck;
 try { deck = JSON.parse(fs.readFileSync(file, "utf8")); } catch (err) { console.error(`Cannot read ${file}: ${err.message}`); process.exit(1); }
 const out = path.resolve(args.out || path.join(base, "deck.html"));
@@ -43,11 +43,20 @@ if (deck.recommendation && !(deck.directions || []).some((d) => d.id === deck.re
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif" };
 const img = (p) => {
   if (!p) return "";
-  const abs = path.resolve(base, p);
-  // Only images inside the deck's folder: a deck.json from elsewhere must not pull ~/.ssh or /etc into a page.
-  if (path.relative(base, abs).startsWith("..") || path.isAbsolute(path.relative(base, abs))) { problems.push(`image outside the deck folder: ${p}`); return ""; }
-  if (!MIME[path.extname(abs).toLowerCase()]) { problems.push(`not an image file: ${p}`); return ""; }
-  if (!fs.existsSync(abs)) { problems.push(`image not found: ${p}`); return ""; }
+  if (!MIME[path.extname(String(p)).toLowerCase()]) { problems.push(`not an image file: ${p}`); return ""; }
+  if (!fs.existsSync(path.resolve(base, p))) { problems.push(`image not found: ${p}`); return ""; }
+  // Only images inside the deck's folder, after symlinks are resolved: a deck.json from elsewhere must not pull
+  // ~/.ssh or /etc into a page. The file must also start like an image, whatever its extension says.
+  const abs = fs.realpathSync(path.resolve(base, p));
+  const rel = path.relative(base, abs);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) { problems.push(`image outside the deck folder: ${p}`); return ""; }
+  const head = Buffer.alloc(12);
+  const fd = fs.openSync(abs, "r");
+  fs.readSync(fd, head, 0, 12, 0);
+  fs.closeSync(fd);
+  const isImage = (head[0] === 0x89 && head[1] === 0x50) || (head[0] === 0xff && head[1] === 0xd8) ||
+    head.toString("ascii", 0, 3) === "GIF" || head.toString("ascii", 8, 12) === "WEBP" || head.toString("ascii", 4, 8) === "ftyp";
+  if (!isImage) { problems.push(`not an image file: ${p}`); return ""; }
   if (!args.inline) return path.relative(path.dirname(out), abs).split(path.sep).join("/");
   return `data:${MIME[path.extname(abs).toLowerCase()]};base64,${fs.readFileSync(abs).toString("base64")}`;
 };

@@ -1,23 +1,53 @@
 #!/usr/bin/env node
 // Captures a live reference site at 1440 and 390 and measures its visual system from computed styles.
 //
-// Usage: node capture.mjs <url> [--name slug] [--out DIR] [--max-height PX]
+// Usage: node capture.mjs <url> [--name slug] [--out DIR] [--max-height PX] [--allow-private]
 //   node capture.mjs https://mercury.com
 //   node capture.mjs https://plaid.com/pricing --name plaid-pricing
 // Output (default ./design-refs/<name>): desktop.jpg (first screen), desktop-full.jpg, mobile.jpg, mobile-full.jpg,
 //   tokens.json and tokens.md (type scale, colours, radius, shadow, spacing, motion, layout).
 // The page is opened read-only: write requests are aborted, WebSockets closed, service workers blocked.
 // Exit: 0 captured, 1 page failed or was blocked, 2 usage or browser error.
+import dns from "node:dns/promises";
+import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 import { launch, readOnlyContext, parseArgs, slugify, warm, sleep, clean } from "./lib.mjs";
 
 const args = parseArgs(process.argv.slice(2), ["name", "out", "max-height"]);
+
+// References are public websites. Private, loopback, link-local and metadata addresses are refused unless
+// --allow-private is given, so a crafted URL or redirect cannot point the browser into the local network.
+function privateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const v = ip.toLowerCase();
+  if (v.startsWith("::ffff:")) return privateIp(v.slice(7));
+  return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80");
+}
+async function publicHost(host) {
+  if (args["allow-private"]) return true;
+  const h = host.replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return false;
+  try {
+    const all = await dns.lookup(h, { all: true });
+    return all.length > 0 && all.every((x) => !privateIp(x.address));
+  } catch {
+    return false;
+  }
+}
 const url = args._[0];
 let parsed = null;
 try { parsed = new URL(url); } catch {}
 if (!parsed || !/^https?:$/.test(parsed.protocol)) {
   console.error(fs.readFileSync(new URL(import.meta.url)).toString().split("\n").slice(1, 10).join("\n").replace(/^\/\/ ?/gm, ""));
+  process.exit(2);
+}
+if (!(await publicHost(parsed.hostname))) {
+  console.error(`${parsed.hostname} is not a public address (use --allow-private for a local site)`);
   process.exit(2);
 }
 const name = slugify(args.name || parsed.host + parsed.pathname);
@@ -97,18 +127,20 @@ function hideConsent() {
 }
 
 function md(t) {
-  const f = (x) => x ? `${clean(x.family, 60)} ${x.size}px / ${x.weight} / lh ${x.lineHeight} / ls ${x.letterSpacing}${x.transform !== "none" ? " / " + x.transform : ""}` : "not observed";
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : "?");
+  const c = (v) => clean(v, 160);
+  const f = (x) => x ? `${clean(x.family, 60)} ${n(x.size)}px / ${n(x.weight)} / lh ${x.lineHeight === "normal" ? "normal" : n(x.lineHeight)} / ls ${n(x.letterSpacing)}${x.transform !== "none" ? " / " + clean(x.transform, 20) : ""}` : "not observed";
   return [
     `# ${clean(t.url, 200)}`, "", `Captured ${t.date}. Title: ${clean(t.title)}`, "",
     "## Type", ...["h1", "h2", "h3", "body", "nav", "button"].map((k) => `- ${k}: ${f(t.type[k])}`),
     `- families: ${t.families.map((x) => `${clean(x.family, 60)} (${x.count})`).join(", ")}`,
-    `- size scale: ${t.sizes.map((x) => x.px).sort((a, b) => a - b).join(", ")}`, "",
-    "## Colour", `- body: ${t.colors.body}`, `- backgrounds by area: ${t.colors.backgrounds.map((b) => `${b.color} ${b.share}%`).join(", ")}`,
-    `- text: ${t.colors.text.map((c) => c.color).join(", ")}`, `- primary action: ${t.colors.cta || "not observed"}`, "",
-    "## Shape", `- radius: ${t.radius.map((r) => `${r.value} (${r.count})`).join(", ") || "none"}`, `- shadows: ${t.shadows.map((s) => s.value).join(" | ") || "none"}`, "",
-    "## Motion", `- durations: ${t.motion.durations.map((d) => d.value).join(", ") || "none"}`, `- easings: ${t.motion.easings.map((d) => d.value).join(", ") || "none"}`, `- keyframe animations: ${t.motion.keyframeAnimations}`, "",
-    "## Layout", `- container: ${t.layout.container ?? "not observed"} px, nav ${t.layout.navHeight ?? "?"} px, hero ${t.layout.heroHeight ?? "?"} px`,
-    `- top-level sections: ${t.layout.sections}, vertical padding: ${t.layout.sectionPadding.map((p) => p.px).join(", ") || "not observed"}`, `- page height: ${t.layout.pageHeight} px`,
+    `- size scale: ${t.sizes.map((x) => n(x.px)).sort((a, b) => a - b).join(", ")}`, "",
+    "## Colour", `- body: ${c(t.colors.body)}`, `- backgrounds by area: ${t.colors.backgrounds.map((b) => `${c(b.color)} ${n(b.share)}%`).join(", ")}`,
+    `- text: ${t.colors.text.map((x) => c(x.color)).join(", ")}`, `- primary action: ${t.colors.cta ? c(t.colors.cta) : "not observed"}`, "",
+    "## Shape", `- radius: ${t.radius.map((r) => `${c(r.value)} (${n(r.count)})`).join(", ") || "none"}`, `- shadows: ${t.shadows.map((s) => c(s.value)).join(" / ") || "none"}`, "",
+    "## Motion", `- durations: ${t.motion.durations.map((d) => c(d.value)).join(", ") || "none"}`, `- easings: ${t.motion.easings.map((d) => c(d.value)).join(", ") || "none"}`, `- keyframe animations: ${n(t.motion.keyframeAnimations)}`, "",
+    "## Layout", `- container: ${n(t.layout.container)} px, nav ${n(t.layout.navHeight)} px, hero ${n(t.layout.heroHeight)} px`,
+    `- top-level sections: ${n(t.layout.sections)}, vertical padding: ${t.layout.sectionPadding.map((p) => n(p.px)).join(", ") || "not observed"}`, `- page height: ${n(t.layout.pageHeight)} px`,
     `- mobile: h1 ${f(t.mobile?.type.h1)}, body ${f(t.mobile?.type.body)}`, "",
   ].join("\n");
 }
@@ -122,6 +154,15 @@ try {
     const { isMobile, hasTouch, deviceScaleFactor, ...viewport } = vp;
     const ctx = await readOnlyContext(browser, { viewport, isMobile, hasTouch, deviceScaleFactor: deviceScaleFactor || 1 });
     const page = await ctx.newPage();
+    // Every navigation, redirects included, must stay on public addresses.
+    const hostOk = new Map();
+    await page.route("**/*", async (route) => {
+      const req = route.request();
+      if (!req.isNavigationRequest()) return route.fallback();
+      const h = new URL(req.url()).hostname;
+      if (!hostOk.has(h)) hostOk.set(h, await publicHost(h));
+      return hostOk.get(h) ? route.fallback() : route.abort();
+    });
     const r = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
     await sleep(2500);
     for (let i = 0; i < 10 && CHECK.test(await page.title()); i++) await sleep(1000);

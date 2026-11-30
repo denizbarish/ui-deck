@@ -85,7 +85,7 @@ node skills/ui-deck/scripts/deck.mjs design-refs/deck.json --inline
 | Script | Does |
 |---|---|
 | `scan.mjs <query> [--type T] [--sites a,b] [--resolve N]` | Searches the galleries, saves listing screenshots, resolves entries to live sites |
-| `capture.mjs <url> [--name] [--out]` | Captures a live site at 1440 and 390, measures its visual system |
+| `capture.mjs <url> [--name] [--out] [--allow-private]` | Captures a live site at 1440 and 390, measures its visual system; local and private addresses need `--allow-private` |
 | `deck.mjs <deck.json> [--inline]` | Builds the decision deck; `--inline` makes one self-contained HTML file |
 
 Page types for `--type`: `landing`, `pricing`, `about`, `signup`, `login`, `portfolio`, `ecommerce`, `blog`,
