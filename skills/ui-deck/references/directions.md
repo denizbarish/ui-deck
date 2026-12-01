@@ -47,6 +47,7 @@ Anything the contract leaves blank will be filled with defaults during the build
 
 ## Avoid
 
+- Similarity above 90% (user rule, 2026-12-01): each direction is a near one-to-one build of one primary reference: section order and skeleton, grid, type scale and weights, spacing rhythm, radius, component shapes, palette strategy and image placement are measured and kept. Only content (copy, photos, logo, brand name) and sections the product needs differ. Show each capture beside its reference.
 - Banned aesthetics (user rule, 2026-12-01, every project): Editorial Minimalism, Soft Brutalism, Neo-Brutalism, Swiss-style layouts, vintage magazine-inspired aesthetics; decorative serif typography, monospace UI text, muted beige palettes, excessive divider lines, arch-shaped imagery, unnecessary whitespace. Prioritize contemporary, premium, product-oriented UI/UX with intentional art direction, strong visual hierarchy and balanced composition. No AI slop. A reference in these aesthetics is not used.
 - Centered hero with a gradient headline and three feature cards below
 - Purple or blue-violet gradients, cream with a serif and rust, black with neon
